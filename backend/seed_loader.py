@@ -16,6 +16,7 @@ def load_seed(path: Path | None = None) -> dict[str, Any]:
     ensure_seed_user()
     data = json.loads((path or FIXTURE).read_text(encoding="utf-8"))
     with session() as conn:
+        conn.execute("DELETE FROM twist_shadow_notes")
         conn.execute("DELETE FROM dye_timeline")
         conn.execute("DELETE FROM tension_readings")
         conn.execute("DELETE FROM outbound_slips")

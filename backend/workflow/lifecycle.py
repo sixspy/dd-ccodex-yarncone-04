@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from backend.cones.service import get_lot, list_lots, timeline_for_lot
+from backend.cones.service import get_lot, list_lots, timeline_for_lot, twist_state
 from backend.domain.dye_metrology import (
     build_hotspot_blurb,
     format_meters_pair,
@@ -49,7 +49,11 @@ def lot_health_snapshot(lot_id: int) -> dict[str, Any]:
     timeline = timeline_for_lot(lot_id)
     tension = tension_stats(lot_id)
     vat = get_vat(lot["vat_code"]) if lot.get("vat_code") else None
+    twist = twist_state(lot_id)
+    arch = bool(lot.get("archived"))
     blockers: list[str] = []
+    if arch:
+        blockers.append("纱批已归档（捻度点只读）")
     if lot["moisture_pct"] > 7.5:
         blockers.append("含水偏高")
     if lot.get("colorfast_pending"):
@@ -71,6 +75,10 @@ def lot_health_snapshot(lot_id: int) -> dict[str, Any]:
     )
     return {
         "lot": lot,
+        "archived": arch,
+        "twist_readonly": arch,
+        "official_twist_cpm": float(lot["target_twist_cpm"]),
+        "twist": twist,
         "timeline_count": len(timeline),
         "last_event": timeline[-1] if timeline else None,
         "tension": tension,

@@ -15,12 +15,21 @@
         selectedId: null,
         detail: null,
         timeline: [],
+        twistState: null,
+        twistDraft: "",
+        twistMsg: "",
         search: "",
         err: "",
         loading: false,
       };
     },
     computed: {
+      twistCell() {
+        if (!this.detail) return null;
+        return YarnTwistCell.stateFor(this.detail.lot, {
+          shadow: this.twistState && this.twistState.shadow,
+        });
+      },
       filteredLots() {
         const q = this.search.trim().toLowerCase();
         if (!q) return this.lots;
@@ -52,16 +61,52 @@
       },
       async selectLot(id) {
         this.selectedId = id;
+        this.err = "";
+        this.twistMsg = "";
         try {
-          const [d, t] = await Promise.all([YarnApi.getCone(id), YarnApi.getTimeline(id)]);
+          const [d, t, s] = await Promise.all([
+            YarnApi.getCone(id),
+            YarnApi.getTimeline(id),
+            YarnApi.getTwistState(id),
+          ]);
           this.detail = d;
           this.timeline = (t.events || []).slice().reverse();
+          this.twistState = s;
+          this.twistDraft = "";
+        } catch (e) {
+          this.err = e.message;
+        }
+      },
+      async saveTwist() {
+        this.err = "";
+        this.twistMsg = "";
+        const val = Number(this.twistDraft);
+        if (!val || val <= 0) {
+          this.err = "捻度须为正数";
+          return;
+        }
+        try {
+          const r = await YarnApi.patchTwist(
+            this.selectedId,
+            val,
+            this.twistState && this.twistState.shadow
+              ? this.twistState.shadow.version
+              : null
+          );
+          this.twistMsg = r.shadow
+            ? "归档批：改口已入影子笺，正式捻度保持 " + r.official_twist_cpm + " cpm"
+            : "正式捻度已改为 " + r.official_twist_cpm + " cpm";
+          this.twistDraft = "";
+          await this.selectLot(this.selectedId);
         } catch (e) {
           this.err = e.message;
         }
       },
       moistureClass(pct) {
         return pct > 7.5 ? "badge badge-warn" : "badge";
+      },
+      isArchived(lot) {
+        return !!(lot && lot.archived);
       },
     },
     mounted() {
@@ -78,7 +123,8 @@
             <li v-for="lot in filteredLots" :key="lot.id"
                 :class="{ selected: lot.id === selectedId }"
                 @click="selectLot(lot.id)">
-              <div class="lot-code">{{ lot.lot_code }}</div>
+              <div class="lot-code">{{ lot.lot_code }}
+                <span class="badge" v-if="isArchived(lot)">已归档</span></div>
               <div class="lot-meta">{{ lot.color_name }} · {{ statusText(lot.status) }}</div>
             </li>
           </ul>
@@ -91,7 +137,18 @@
               <div class="kv">
                 <span class="k">混纺</span><span>{{ detail.lot.fiber_blend }}</span>
                 <span class="k">状态</span><span>{{ statusText(detail.lot.status) }}</span>
-                <span class="k">目标捻度</span><span>{{ detail.lot.target_twist_cpm }} cpm</span>
+                <span class="k">目标捻度</span>
+                <span>
+                  {{ detail.lot.target_twist_cpm }} cpm
+                  <span class="badge" v-if="twistCell && twistCell.archived">已归档 · 只读</span>
+                </span>
+                <span class="k">改口笺</span>
+                <span>
+                  <span v-if="twistCell && twistCell.shadowPending">
+                    影子 {{ twistCell.shadowCpm }} cpm（v{{ twistCell.shadowVersion }}，未升正）
+                  </span>
+                  <span v-else>无</span>
+                </span>
                 <span class="k">含水</span>
                 <span><span :class="moistureClass(detail.lot.moisture_pct)">{{ detail.lot.moisture_pct }}%</span></span>
                 <span class="k">染缸</span><span>{{ detail.lot.vat_code || '—' }}</span>
@@ -99,6 +156,21 @@
                 <span>{{ detail.winding_gate.allowed ? '可上络筒' : detail.winding_gate.reason }}</span>
               </div>
               <p class="err" v-if="err">{{ err }}</p>
+              <div class="twist-editor" v-if="twistCell">
+                <input
+                  v-model="twistDraft"
+                  type="number"
+                  min="1"
+                  placeholder="改捻度 cpm"
+                  :disabled="!twistCell.editable"
+                  :readonly="twistCell.readonly"
+                />
+                <button class="btn btn-primary" :disabled="!twistCell.editable" @click="saveTwist">
+                  改捻度
+                </button>
+                <span class="lot-meta">{{ twistCell.lockText }}</span>
+                <span style="color:var(--ok)" v-if="twistMsg">{{ twistMsg }}</span>
+              </div>
             </div>
             <div>
               <div class="panel-head" style="border-radius:8px 8px 0 0">垂直时间线</div>

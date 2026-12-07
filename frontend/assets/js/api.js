@@ -84,5 +84,19 @@
         }),
       });
     },
+    getTwistState(id) {
+      return request("/api/cones/" + id + "/twist-state");
+    },
+    patchTwist(id, twistCpm, expectedShadowVersion) {
+      const body = { twist_cpm: twistCpm };
+      if (expectedShadowVersion != null) body.expected_shadow_version = expectedShadowVersion;
+      return request("/api/cones/" + id + "/twist", {
+        method: "PATCH",
+        body: JSON.stringify(body),
+      });
+    },
+    promoteTwist(id) {
+      return request("/api/cones/" + id + "/twist/promote", { method: "POST" });
+    },
   };
 })();

@@ -18,6 +18,7 @@ class MetersBody(BaseModel):
 
 class TwistBody(BaseModel):
     twist_cpm: float = Field(gt=0)
+    expected_shadow_version: int | None = Field(default=None, ge=0)
 
 
 class VatHangBody(BaseModel):
@@ -79,11 +80,35 @@ def post_meters(lot_id: int, body: MetersBody, request: Request, _user=Depends(r
 def patch_twist(lot_id: int, body: TwistBody, request: Request, _user=Depends(require_user)):
     user = require_user(request)
     try:
-        return cone_svc.update_twist_point(lot_id, body.twist_cpm, user["display_name"])
-    except NotImplementedError as exc:
+        return cone_svc.update_twist_point(
+            lot_id,
+            body.twist_cpm,
+            user["display_name"],
+            expected_shadow_version=body.expected_shadow_version,
+        )
+    except cone_svc.ConflictError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/{lot_id}/twist/promote")
+def post_promote_twist(lot_id: int, request: Request, _user=Depends(require_user)):
+    user = require_user(request)
+    try:
+        return cone_svc.promote_shadow_twist(lot_id, user["display_name"])
+    except cone_svc.ConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/{lot_id}/twist-state")
+def get_twist_state(lot_id: int, _user=Depends(require_user)):
+    state = cone_svc.twist_state(lot_id)
+    if not state:
+        raise HTTPException(status_code=404, detail="纱批不存在")
+    return state
 
 
 @router.post("/{lot_id}/vat-hang")

@@ -76,18 +76,52 @@ CREATE TABLE IF NOT EXISTS outbound_slips (
     signed_at TEXT,
     released INTEGER NOT NULL DEFAULT 0
 );
+
+CREATE TABLE IF NOT EXISTS twist_shadow_notes (
+    id INTEGER PRIMARY KEY,
+    lot_id INTEGER UNIQUE NOT NULL,
+    twist_cpm REAL NOT NULL,
+    version INTEGER NOT NULL DEFAULT 1,
+    actor TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY (lot_id) REFERENCES yarn_lots(id)
+);
 '''
 
 
 def _connect(path: Path | None = None) -> sqlite3.Connection:
-    conn = sqlite3.connect(path or db_path(), check_same_thread=False)
+    conn = sqlite3.connect(path or db_path(), check_same_thread=False, timeout=5.0)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys=ON")
+    conn.execute("PRAGMA busy_timeout=5000")
     return conn
 
 
 @contextmanager
-def session(path: Path | None = None) -> Iterator[sqlite3.Connection]:
+def session(
+    path: Path | None = None,
+    *,
+    immediate: bool = False,
+) -> Iterator[sqlite3.Connection]:
+    """数据库会话。
+
+    immediate=True 时以 BEGIN IMMEDIATE 取写锁，供归档改口、影子升正等
+    需要「读归档态—写库」原子的路径使用，避免双请求各自读到旧态。
+    """
+    if immediate:
+        conn = _connect(path)
+        conn.isolation_level = None
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            yield conn
+            conn.execute("COMMIT")
+        except Exception:
+            conn.execute("ROLLBACK")
+            raise
+        finally:
+            conn.close()
+        return
     conn = _connect(path)
     try:
         yield conn
